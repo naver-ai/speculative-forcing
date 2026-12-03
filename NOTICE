@@ -1,0 +1,11 @@
+Speculative Forcing
+Copyright 2026 NAVER Cloud Corp.
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes software developed by NVIDIA Corporation:
+  LongLive (https://github.com/NVlabs/LongLive), branch v1.0, Apache License 2.0.
+Most files in this repository are that code, unmodified. Five of its files carry our changes;
+PROVENANCE.md lists them and what changed. The rest of our work (sf/, scripts/, repro/,
+evalsets/, checkpoints/) is new. NVIDIA's copyright notices are retained in the files that
+carry them.

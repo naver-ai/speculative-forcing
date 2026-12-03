@@ -1,0 +1,54 @@
+{
+ "source": "paper Table 1 (5 s)",
+ "setup": "LongLive-1.3B, VBench standard 16 dimensions, 944 rewritten prompts x 5 seeds, 81 frames (21 latent)",
+ "rows": {
+  "u1": {
+   "label": "1-step",
+   "mean_steps": 1.0,
+   "fps": 67.97,
+   "total": 79.06,
+   "quality": 80.03,
+   "semantic": 75.17
+  },
+  "u2": {
+   "label": "2-step",
+   "mean_steps": 2.0,
+   "fps": 44.54,
+   "total": 82.46,
+   "quality": 83.06,
+   "semantic": 80.09
+  },
+  "u3": {
+   "label": "3-step",
+   "mean_steps": 3.0,
+   "fps": 33.15,
+   "total": 83.08,
+   "quality": 83.45,
+   "semantic": 81.58
+  },
+  "u4": {
+   "label": "4-step",
+   "mean_steps": 4.0,
+   "fps": 26.4,
+   "total": 83.08,
+   "quality": 83.49,
+   "semantic": 81.43
+  },
+  "ours_tf": {
+   "label": "Ours_TF",
+   "mean_steps": 1.65,
+   "fps": 43.61,
+   "total": 83.12,
+   "quality": 83.51,
+   "semantic": 81.56
+  },
+  "ours_h": {
+   "label": "Ours_H",
+   "mean_steps": 1.68,
+   "fps": 41.74,
+   "total": 83.21,
+   "quality": 83.54,
+   "semantic": 81.89
+  }
+ }
+}
