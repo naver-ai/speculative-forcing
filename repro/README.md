@@ -29,15 +29,15 @@ Routing is on by default; `SF_CASCADE_LAYER` (default 29) selects the layer the 
 | ε sweep (30 s) | `SF_HEAD_EPS ∈ {0.16, 0.20, 0.24, 0.28, 0.32}` |
 
 A historical note that matters if you compare against intermediate artifacts: the first
-30 s runs used `SF_HEAD_EPS=0.239` (`vb946x_30s.sh`, `vb_ext_more.sh`). The deployed value
-is **0.24** (`vb_e024.sh`), and that is what the paper reports.
+Some of our 30 s exploration used `SF_HEAD_EPS=0.239`; the deployed value is **0.24**,
+and that is what the paper reports and what `repro/longlive_30s/env.sh` sets.
 
 ## Measurement rows
 
 | Purpose | Environment |
 |---|---|
 | Throughput | add `SF_NO_DECODE=1`; one job per GPU, never two (a shared GPU cost us a 6 % error once) |
-| Head training pairs | `SF_ANALYZE_OUT_BASE SF_HID_DUMP SF_HID_ALLSTEPS=1 SF_HID_LAYER=29 SF_DUMP_CHUNK0=1`, no `SF_CASCADE` — what `method/dump_pairs.sh` sets |
+| Head training pairs | `SF_ANALYZE_OUT_BASE SF_HID_DUMP SF_HID_ALLSTEPS=1 SF_HID_LAYER=29 SF_DUMP_CHUNK0=1`, no `SF_CASCADE` — what `sf/dump_pairs.sh` sets |
 
 ## Sharding and resume
 

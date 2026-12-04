@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Train the verifier head from a dense-rollout dump.
+"""Train the verifier head from a dense-rollout dump. Needs scipy (inference does not).
 
-This is the recipe behind `assets/heads/head_longlive.pt`: offline regression from the
+This is the recipe behind `checkpoints/head_longlive.pt`: offline regression from the
 generator's final-block hidden state at rung k to the measured convergence gap rel_k,
 with the generator frozen. Architecture `cap_h96` (D=1536, one output, 4.11M parameters),
 smooth-L1 loss, Adam at 1e-3, batch 4, seed 0.
 
-  bash method/dump_pairs.sh                                  # the (hidden, rel) pairs
-  python method/train_head.py --dump '<dump>/anlz/[0-9]*' --out head.pt
+  bash sf/dump_pairs.sh                                  # the (hidden, rel) pairs
+  python sf/train_head.py --dump '<dump>/anlz/[0-9]*' --out head.pt
 
 A pair is one (video, chunk, rung): a 30 s clip gives 40 chunks x 3 rungs = 120 pairs, so
 1,000 prompts is ~120k pairs. Held-out videos are the first 10 of a RandomState(0) shuffle

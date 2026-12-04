@@ -12,7 +12,7 @@ read -ra G <<< "$SF_GPUS"; NG=${#G[@]}
 for row in $ROWS; do
   out="$SF_OUT/$row/mp4"; mkdir -p "$out"
   cfg="$SF_OUT/$row/config.yaml"
-  sed -e "s|^data_path:.*|data_path: exp60/vb946_ext.txt|" \
+  sed -e "s|^data_path:.*|data_path: $SF_PROMPTS|" \
       -e "s|^output_folder:.*|output_folder: $out|" \
       -e "s|^num_output_frames:.*|num_output_frames: 120|" \
       "$SF_ENGINE/configs/longlive_inference.yaml" > "$cfg"

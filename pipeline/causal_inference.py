@@ -210,30 +210,15 @@ class _SFGraphMgr:
 # measured caveat that held columns' judge input carries no counterfactual motion evidence.
 
 
-_SF_RESCUE_HEADS = {}
 
 
-def _sf_masked_smooth(val, mask):
-    """dense-equivalent smoothing on a partially-valid map: smooth(v*m)/smooth(m).
-    val,mask: [F,30,52] float. Matches _sf_smooth's sigma (spatial+temporal)."""
-    num = _sf_smooth(val * mask); den = _sf_smooth(mask)
-    return num / np.maximum(den, 1e-6)
 
 
-def _sf_ring(val, mask):
-    """masked 3x3-minus-center neighborhood average, per frame (calib_prog.ring_avg-identical).
-    Returns (ring_value, valid) — valid where >=1 masked neighbor exists."""
-    from scipy.ndimage import convolve
-    v = val * mask; k = np.ones((3, 3), np.float32); k[1, 1] = 0
-    num = np.stack([convolve(v[i], k, mode="constant") for i in range(v.shape[0])])
-    den = np.stack([convolve(mask[i], k, mode="constant") for i in range(v.shape[0])])
-    return num / np.maximum(den, 1e-6), den > 0
 
 
 # LEARNED routing head: predicts per-token SMOOTHED rel_k=(rel1,rel2,rel3) from the
 # route-layer (SF_C_LAYER) step-0 hidden [T,1536]; tier = 1 + #{k: rel_k > SF_HEAD_EPS} in {1..N}.
 SF_HEAD_EPS = float(os.environ["SF_HEAD_EPS"]) if os.environ.get("SF_UNIV_CKPT") else float(os.environ.get("SF_HEAD_EPS", "0.25"))  # required with a head: no silent tolerance
-_SF_HEAD_META = {}                                              # {"zoo":bool,"arch":str,"nout":int,"input":str,"D":int}
 
 # ---- TRAINING-FREE routing (Ours_TF): no head, no attention readout. Measured instead of
 # predicted, with the same stopping rule as the learned head.
@@ -255,11 +240,6 @@ SF_TFREL_EPS0 = (float(os.environ["SF_TF_REL_EPS0"]) if SF_TFREL else SF_TFREL_E
 if SF_TFREL: print(f"[TFREL_BUILD] file={__file__} eps={SF_TFREL_EPS} eps0={SF_TFREL_EPS0}", flush=True)
 
 
-def _sf_tf_tok(z, th, tw):
-    """[F,C,H,W] -> [F*th*tw, C*4] 2x2-patchified tokens (matches the `need` grid order)."""
-    F_, C, H, W = z.shape
-    return (z[:, :, :th * 2, :tw * 2]
-            .reshape(F_, C, th, 2, tw, 2).permute(0, 2, 4, 1, 3, 5).reshape(-1, C * 4))
 
 
 def _sf_smooth(sm):

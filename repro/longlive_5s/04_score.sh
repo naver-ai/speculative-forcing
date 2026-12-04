@@ -20,7 +20,7 @@ for row in ${@:-$SF_ROWS}; do
   for d in "${DIMS[@]}"; do
     [ -f "$w/_work/${row}_${d}_s00of01_eval_results.json" ] && { i=$((i+1)); continue; }
     ( CUDA_VISIBLE_DEVICES=${G[$((i % ${#G[@]}))]} OMP_NUM_THREADS=4 \
-        "$SF_VBENCH_PY" "$SF_REPO/tools/vbench_std16_s5.py" \
+        "$SF_VBENCH_PY" "$SF_REPO/repro/tools/vbench_std16_s5.py" \
           --gen "$SF_OUT/$row/mp4" --map "$SF_MAP" --dims "$d" \
           --name "${row}_${d}" --out "$w" --samples $SF_SAMPLES --expect-prompts 944 > "$w/log_$d.log" 2>&1 ) &
     pids+=($!); i=$((i+1)); sleep 3

@@ -24,7 +24,7 @@ stated in the paper. It includes the clean KV pass and the verifier. Mean Steps 
 the clean pass. Measure with one job per GPU: a shared GPU cost us a silent 6 % error once.
 
 ### 5. Numbers are single-machine
-Everything was run on H100s with the pins in `ENV.md`. Routing decisions sit on a
+Everything was run on H100s with the pins in `requirements.txt`. Routing decisions sit on a
 threshold, so a different kernel or dtype can flip a token's acceptance and the clip
 diverges from there. `SF_DETERMINISTIC=1` pins cuDNN/cuBLAS algorithm choice and TF32 for
 exact-reproduction runs, at some cost in speed. It is not bit-exact even so: two runs of the

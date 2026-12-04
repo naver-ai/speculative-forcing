@@ -51,4 +51,4 @@ export -f sf_row_env
 export SF_ROWS="u1 u2 u3 u4 ours_tf ours_h"
 # 5 s = 21 latent frames = 81 output frames; VBench standard 16 dims at 5 samples/prompt
 export SF_LATENT_FRAMES=21 SF_FRAMES_OUT=81 SF_NVID=4720 SF_SAMPLES=5
-export SF_PROMPT_REL=exp60/vbench5s_x5_ext.txt
+export SF_PROMPT_REL="$SF_PROMPTS"        # evalsets/prepare.py writes this file

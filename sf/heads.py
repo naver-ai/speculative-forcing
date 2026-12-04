@@ -14,7 +14,6 @@ interpolation. 4.11M parameters at D=1536, shared across denoising steps.
 The token grid comes from SF_HEAD_GRID="th,tw" and defaults to LongLive 1.3B at
 832x480 (60x104 latents -> 30x52 after the 2x2 patching).
 """
-import os
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -91,10 +90,6 @@ ARCHS = {
 
 def build_head(arch, D=1536, nout=1):
     return ARCHS[arch](D=D, nout=nout)
-
-
-def save_head(model, arch, path, nout=1):
-    torch.save({"arch": arch, "nout": nout, "state_dict": model.state_dict()}, path)
 
 
 def load_head(path, map_location="cpu"):

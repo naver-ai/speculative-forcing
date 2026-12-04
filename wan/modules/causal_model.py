@@ -17,7 +17,6 @@ from diffusers.models.modeling_utils import ModelMixin
 import torch.nn as nn
 import torch
 import math
-import os
 import torch.distributed as dist
 from utils.memory import gpu, get_cuda_free_memory_gb, DynamicSwapInstaller, log_gpu_memory
 
@@ -31,22 +30,9 @@ flex_attention = torch.compile(
     flex_attention, dynamic=False, mode="max-autotune-no-cudagraphs")
 
 
-# graded cascade: token-sparse refinement context (ported from Self-Forcing) =====
-# When SF_SPARSE["idx"] is a LongTensor, the model forwards ONLY those tokens (queries),
-# attending to the full step-0 KV cache. The step-0 dense forward optionally captures a
-# per-token self_mass novelty map at SF_SPARSE["route_layer"] for adaptive step routing.
-# hot-path env flags evaluated ONCE at import. nsys showed the gap after
-# fused kernels was dominated by Python work between launches; os.environ.get was
-# being called several times per block (~200-400 per forward). Values are fixed
-# for a process, so caching is behavior-identical.
-_SFF = {
-    "fused": bool(None),
-    "qkvm": bool(None),
-    "fastdense": True,        # in-place KV roll/insert on the real cache (always on)
-    "sparse_prior": bool(None),
-    "refine_win": int("0"),
-    "refine_nosink": bool(None),
-}
+# Token-sparse refinement context. When SF_SPARSE["idx"] is a LongTensor the model forwards
+# ONLY those tokens as queries, attending to the full step-0 KV cache. The step-0 dense
+# forward can also capture the route-layer hidden state that the verifier reads.
 
 SF_SPARSE = {"idx": None, "mass": None, "route_layer": -1,
              # ---- adaptive-cascade POST-TRAINING additions (A: learnable router) ----
@@ -167,15 +153,11 @@ class CausalWanSelfAttention(nn.Module):
 
         _C3 = n * d
 
-        def _qkv_lin(x):
-            return self.q(x), self.k(x), self.v(x)
-
         # query, key, value function
         def qkv_fn(x):
-            xq, xk, xv = _qkv_lin(x)
-            q = self.norm_q(xq).view(b, s, n, d)
-            k = self.norm_k(xk).view(b, s, n, d)
-            v = xv.reshape(b, s, n, d)
+            q = self.norm_q(self.q(x)).view(b, s, n, d)
+            k = self.norm_k(self.k(x)).view(b, s, n, d)
+            v = self.v(x).view(b, s, n, d)
             return q, k, v
 
         q, k, v = qkv_fn(x)
@@ -293,12 +275,6 @@ class CausalWanSelfAttention(nn.Module):
                 _grd = bool(SF_SPARSE.get("grad"))
                 _rd = (lambda t: t.clone()) if _grd else (lambda t: t)
                 sink_tokens = self.sink_size * frame_seqlen
-                # SF_REFINE_WIN=k: refine iterations attend to the sink plus only the k most
-                # recent latent frames, while step-0 and the clean pass keep the full window.
-                # Rationale: the history that must stay *written* is unchanged (KV cache and the
-                # clean pass are untouched); only the re-denoise reads less. FlashAttention streams
-                # KV per query tile, so this cuts the dominant row-proportional cost of the refine
-                # path. Quality effect measured separately (it is not value-preserving).
                 _rw = 0
                 if _rw and not _grd:
                     _st = lend - _rw * frame_seqlen
@@ -465,7 +441,6 @@ class CausalWanSelfAttention(nn.Module):
                 temp_v[:, sink_tokens:sink_tokens + num_rolled_tokens] = \
                     temp_v[:, sink_tokens + num_evicted_tokens:sink_tokens + num_evicted_tokens + num_rolled_tokens].clone()
 
-                import os as _os_sp
                 _sparse_on = False
                 temp_hard = None
                 if _sparse_on:
@@ -509,7 +484,6 @@ class CausalWanSelfAttention(nn.Module):
                 # Construct full k, v for attention computation (without modifying the original cache)
                 temp_k = kv_cache["k"].clone()
                 temp_v = kv_cache["v"].clone()
-                import os as _os_sp
                 _sparse_on = False
                 temp_hard = kv_cache['hard'].clone() if _sparse_on else None
                 # Protect sink_tokens only during recomputation; regular forward generation allows writing into the initial sink region
@@ -597,7 +571,6 @@ class CausalWanSelfAttention(nn.Module):
             # holds the freshly-written current chunk at its tail, so this matches SF's read. ----
             _lyr = getattr(self, "_sf_layer", -1)
             _capL = SF_SPARSE.get("capture_layers")        # analysis: list of layers to dump self_mass
-            import os as _os
             # True) at the route layer, save a compact per-token attention-feature vector [T,6] derived
             # from the SAME attention matrix A used for mass. Feeds attn/fusion/retrieval heads. Inert
             if (SF_SPARSE.get("capture_mass") and _lyr == SF_SPARSE.get("route_layer", -1)) or \
@@ -721,7 +694,6 @@ class CausalWanAttentionBlock(nn.Module):
             # modulation token-uniformly. self_attn does its own in-place KV write (attend-only)
             # and returns (out, None), so no deferred cache update is produced by this block.
             m = [c[:, 0] for c in e]                       # each [B, 1, C]
-            import os as _osf
             y, _ = self.self_attn(self.norm1(x) * (1 + m[1]) + m[0],
                                   seq_lens, grid_sizes, freqs, block_mask,
                                   kv_cache, current_start, cache_start, sink_recache_after_switch)
@@ -733,10 +705,8 @@ class CausalWanAttentionBlock(nn.Module):
             return x
 
         # self-attention
-        import os as _osf2
-        _xmod = (self.norm1(x).unflatten(dim=1, sizes=(num_frames, frame_seqlen)) * (1 + e[1]) + e[0]).flatten(1, 2)
         self_attn_result = self.self_attn(
-            _xmod,
+            (self.norm1(x).unflatten(dim=1, sizes=(num_frames, frame_seqlen)) * (1 + e[1]) + e[0]).flatten(1, 2),
             seq_lens, grid_sizes,
             freqs, block_mask, kv_cache, current_start, cache_start, sink_recache_after_switch)
         
@@ -812,6 +782,7 @@ class CausalWanModel(ModelMixin, ConfigMixin):
         'patch_size', 'cross_attn_norm', 'qk_norm', 'text_dim'
     ]
     _no_split_modules = ['WanAttentionBlock']
+    _supports_gradient_checkpointing = True
 
     @register_to_config
     def __init__(self,
@@ -1470,12 +1441,6 @@ class CausalWanModel(ModelMixin, ConfigMixin):
                     _fh = x.new_zeros(x.shape[0], _sf_full_L, x.shape[2])
                     _fh.index_copy_(1, _sf_idx.to(x.device), x.detach())
                     SF_SPARSE["route_hidden"] = _fh
-            # layer-exit oracle (SF_LAYER_ORACLE="6,12,..."): apply the final head to the running
-            # hidden at chosen layers during a FULL forward -> per-layer early-exit flow prediction.
-            import os as _os_lo
-            # temporal-pair copy judge (SF_CLPF): capture the depth-2 hidden (output of block 1) so
-            # the pipeline can pair the CLEAN pass's shallow feature with the next chunk's step-0
-            # shallow feature. Scatter to full length when the forward is sparse.
             if SF_SPARSE.get("d2_capture") and block_index == 1:
                 if _sf_idx is None:
                     SF_SPARSE["d2_hidden"] = x.detach()

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Training pairs for the learned verifier: dense 4-step rollouts whose per-rung hidden
-# states and measured convergence gaps become (input, target) for method/train_head.py.
+# states and measured convergence gaps become (input, target) for sf/train_head.py.
 #
-#   SF_PROMPTS_REL=exp60/vidprom1k.txt SF_DUMP=/scratch/gdump bash method/dump_pairs.sh
+#   SF_PROMPTS_REL=prompts.txt SF_DUMP=/scratch/dump bash sf/dump_pairs.sh
 #
 # What it writes, per video directory, per chunk:
 #   hid_s{k}_f{start}.npy   final-block hidden at rung k   (4680 x 1536 fp16 = 14.4 MB)
@@ -13,7 +13,7 @@
 # training random-accesses it tens of thousands of times.
 #
 # ⚠ RECONSTRUCTED, NOT RE-RUN. The dump that trained the released checkpoint was lost
-# before this release; this script is the same environment as repro/analysis/sig_dump50.sh
+# before this release; this script is the same environment as repro/longlive_30s/02_generate.sh
 # (which is verified) with the prompt list and the rel-label dump turned on. Check the
 # first video's output shapes before launching the whole thing.
 set -euo pipefail

@@ -80,7 +80,8 @@ python repro/longlive_30s/05_table.py       # prints the table next to the paper
 ```
 
 `repro/longlive_5s/` does the same for the 5 s table. To train the verifier yourself:
-`sf/dump_pairs.sh` for the rollout dump, then `sf/train_head.py`. `LIMITATIONS.md` says
+`sf/dump_pairs.sh` for the rollout dump, then `sf/train_head.py` (these two also need
+`scipy`, which inference does not). `LIMITATIONS.md` says
 what this repository cannot give you.
 
 ## Citation
