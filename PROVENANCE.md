@@ -46,6 +46,11 @@ removed and the settings we actually used turned into code defaults:
   tolerance), the reproducibility controls, the sharding/resume helpers and the
   training-dump switches. Nothing that changes the method is left as an environment
   variable.
+* **Routing is derived, not switched.** Adaptive routing turns on when a router is
+  configured (learned verifier, training-free signal, or a forced uniform tier) and off
+  otherwise -- the off path is the plain dense loop the training dump needs. (We first
+  hardcoded it on, which silently made the dump path unreachable; the dump produced no
+  files until we ran it.)
 * **The four optimizations are defaults, not flags**: hoisted sparse-path constants,
   in-place KV-window roll, the merged clean+step-0 forward, and folding the released LoRA
   into the base weights. All four were on in every reported run; none changes an output.
@@ -53,10 +58,15 @@ removed and the settings we actually used turned into code defaults:
   (every reported run set this), the token grid is derived from the tensor instead of
   hardcoded to 30x52 (numerically identical at that resolution), and a verifier configured
   without its threshold now stops instead of falling back to another operating point.
-* **One internal default removed, not kept**: an early-exit that skipped the verifier call
-  once fewer than 10 % of tokens were still active. Measured on 6 prompts x 30 s at
-  eps=0.24: mean steps 1.7184 with it, 1.7002 without; 35.20 vs 35.05 FPS. It cost budget
-  rather than buying speed, and the paper describes no such exit.
+* **One rule is kept, not removed.** At each rung the verifier is re-scored on the tokens
+  still active -- except once fewer than 10 % of the chunk is still active, when the
+  re-decision is skipped and the remaining tokens simply finish the ladder
+  (`STRAGGLER_FLOOR` in `pipeline/causal_inference.py`). We first removed it, believing the
+  paper's "re-evaluated at every step" was literal and that the rule only cost budget.
+  Measured on 128 prompts x 30 s at eps=0.24, paired per video, removing it costs **0.74
+  aesthetic and 0.42 imaging quality** and saves 0.9 % of the step budget (throughput moves
+  by 0.4 %: 36.82 -> 36.97 FPS). The reported numbers include the rule, so it is in this
+  release.
 * A debug print is gone (`[PIDX]`, a prompt-boundary marker used for one analysis).
 
 ### How we checked that the cleanup changed nothing

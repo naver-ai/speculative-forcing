@@ -42,12 +42,14 @@ one job per GPU with throttled cards excluded:
 | | this release | paper (946 prompts) |
 |---|---|---|
 | Mean steps / FPS, uniform 4-step | 4.000 / 23.89 | 4.00 / 24.5 |
-| Mean steps / FPS, `Ours_H` | 1.639 / 36.97 | 1.72 / 37.8 |
+| Mean steps / FPS, `Ours_H` | 1.660 / 36.82 | 1.72 / 37.8 |
 | Mean steps / FPS, `Ours_TF` | 1.666 / 37.35 | 1.71 / 38.8 |
-| Speed-up over 4-step, `Ours_H` | **1.548x** | 1.543x |
+| Speed-up over 4-step, `Ours_H` | **1.541x** | 1.543x |
 | Speed-up over 4-step, `Ours_TF` | **1.563x** | 1.584x |
 
-QUALITY_PLACEHOLDER
+On the same prompts, paired per video, the rung-level straggler floor (`STRAGGLER_FLOOR`,
+see `PROVENANCE.md`) is worth 0.74 aesthetic and 0.42 imaging quality for 0.9 % of the step
+budget, so it is part of the released configuration.
 
 Absolute FPS is 2-4 % lower here than in the paper: a different machine, different clocks.
 The ratio -- which is what the paper claims -- reproduces to within 0.3 % for `Ours_H`. The

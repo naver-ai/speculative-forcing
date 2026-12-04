@@ -21,7 +21,7 @@ def _sf_rel(steps, final):                        # steps:{0..N-2}->[F,16,H,W]np
                      for k in sorted(steps)], 1).astype("float16")
 
 # graded cascade helpers (ported from Self-Forcing) ----
-SF_CASCADE = True        # adaptive step routing: always on (this is the method)
+# SF_CASCADE is derived below, once the router switches are known.
 SF_C_LAYER = int(os.environ.get("SF_CASCADE_LAYER", "29"))   # paper: final transformer block (Wan2.1-1.3B has 30)
 SF_C_THR = [float(x) for x in "0.44,0.49,0.55".split(",")]
 SF_C_SIG = float("1.0")
@@ -233,6 +233,7 @@ def _sf_ring(val, mask):
 # LEARNED routing head: predicts per-token SMOOTHED rel_k=(rel1,rel2,rel3) from the
 # route-layer (SF_C_LAYER) step-0 hidden [T,1536]; tier = 1 + #{k: rel_k > SF_HEAD_EPS} in {1..N}.
 SF_HEAD_EPS = float(os.environ["SF_HEAD_EPS"]) if os.environ.get("SF_UNIV_CKPT") else float(os.environ.get("SF_HEAD_EPS", "0.25"))  # required with a head: no silent tolerance
+STRAGGLER_FLOOR = 0.10      # see the re-decision site below
 _SF_HEAD_META = {}                                              # {"zoo":bool,"arch":str,"nout":int,"input":str,"D":int}
 
 # ---- TRAINING-FREE routing (Ours_TF): no head, no attention readout. Measured instead of
@@ -241,6 +242,13 @@ _SF_HEAD_META = {}                                              # {"zoo":bool,"a
 # observed instead of predicted: step 0 = change from the previous chunk's final x0; rung k = size of the last
 # update ||x0(k) - x0(k-1)||. Same channel-L2 2x2 pooling, chunk-median denominator and smoothing as _sf_rel.
 SF_TFREL = os.environ.get("SF_TF_REL")
+
+# Adaptive step routing runs whenever a router is configured: the learned verifier
+# (SF_UNIV_CKPT), the training-free signal (SF_TF_REL) or a forced uniform tier
+# (SF_FORCE_TIER). With none of them set the engine takes the plain dense loop -- that is
+# the mode the training dump uses (dense rollouts whose per-rung hidden states and rel
+# labels become the head's training pairs; see sf/dump_pairs.sh).
+SF_CASCADE = bool(SF_UNIV_CKPT or SF_TFREL or os.environ.get("SF_FORCE_TIER"))
 SF_TFREL_EPS = float(os.environ.get("SF_TF_REL_EPS", os.environ.get("SF_HEAD_EPS", "0.25")))
 # Step 0 measures change from the previous chunk (motion included), ~2x the scale of the within-chunk rel,
 # so it takes its own fixed threshold. Default = SF_TF_REL_EPS.
@@ -629,15 +637,24 @@ class CausalInferencePipeline(torch.nn.Module):
                                 self._sf_need_t[_amr & (_dk <= SF_TFREL_EPS)] = index + 1
                         # ---- universal per-step head: fresh-hidden re-decision, freeze pred<=eps ----
                         if SF_UNIV_CKPT and index < N - 1 and _rhs is not None:
-                            # The head is re-evaluated at every rung, as the paper describes: the
-                            # still-active tokens' hidden states are refreshed from this rung's
-                            # forward, re-scored, and whatever now falls under eps is committed
-                            # at tier index+1.
+                            # Re-decision at this rung: refresh the still-active tokens' hidden
+                            # states from the forward just made, re-score them, and commit at tier
+                            # index+1 whatever now falls under eps.
+                            #
+                            # STRAGGLER_FLOOR: once fewer than this fraction of the chunk is still
+                            # active, the re-decision is skipped and the remaining tokens simply
+                            # finish the ladder. Freezing a thin scattered residue saves almost no
+                            # compute (the rung runs for whoever is left), and those are exactly the
+                            # tokens that are still changing. Measured on 128 prompts x 30 s at
+                            # eps=0.24: dropping the floor costs 0.74 aesthetic / 0.42 imaging
+                            # quality and saves 0.9 % of the step budget. The reported numbers
+                            # include it.
                             _am_t = (self._sf_need_t > index).reshape(-1)
-                            self._sf_univ_h[0][_am_t] = _rhs[0][_am_t].to(self._sf_univ_h.dtype)
-                            _pkt = _sf_univ_pred(self._sf_univ_h, F, th, tw, as_numpy=False,
-                                                 h0=getattr(self, "_sf_univ_h0", None))
-                            self._sf_need_t[(self._sf_need_t > index) & (_pkt <= SF_HEAD_EPS)] = index + 1
+                            if float(_am_t.float().mean()) >= STRAGGLER_FLOOR:
+                                self._sf_univ_h[0][_am_t] = _rhs[0][_am_t].to(self._sf_univ_h.dtype)
+                                _pkt = _sf_univ_pred(self._sf_univ_h, F, th, tw, as_numpy=False,
+                                                     h0=getattr(self, "_sf_univ_h0", None))
+                                self._sf_need_t[(self._sf_need_t > index) & (_pkt <= SF_HEAD_EPS)] = index + 1
                 denoised_pred = x0
                 SF_TIERS.append([round(float((need == s).mean()), 3) for s in range(1, N + 1)])
                 if not (dist.is_initialized() and dist.get_rank() != 0):
