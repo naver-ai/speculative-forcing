@@ -58,18 +58,18 @@ removed and the settings we actually used turned into code defaults:
   (every reported run set this), the token grid is derived from the tensor instead of
   hardcoded to 30x52 (numerically identical at that resolution), and a verifier configured
   without its threshold now stops instead of falling back to another operating point.
-* **One rule is kept, not removed.** At each rung the verifier is re-scored on the tokens
-  still active -- except once fewer than 10 % of the chunk is still active, when the
-  re-decision is skipped and the remaining tokens simply finish the ladder
-  (`STRAGGLER_FLOOR` in `pipeline/causal_inference.py`). We first removed it, believing the
-  paper's "re-evaluated at every step" was literal and that the rule only cost budget.
-  Measured on 128 prompts x **3 seeds** x 30 s at eps=0.24, paired per (prompt, seed),
-  removing it costs **0.14 +/- 0.12 imaging quality**, leaves aesthetic unchanged (**+0.01
-  +/- 0.11**) and saves 0.8 % of the step budget; throughput moves by 0.4 % (36.82 -> 36.97
-  FPS). A single-seed read of the same comparison gave 0.42 imaging / 0.74 aesthetic, which
-  did not replicate -- that was seed noise. The rule stays because the reported numbers were
-  produced with it, and because the imaging effect, while small, is consistent in sign across
-  all three seeds (+0.22, +0.06, +0.15).
+* **An undocumented early exit is removed.** The research tree skipped the rung-level
+  re-decision once fewer than 10 % of a chunk was still active, letting those tokens finish
+  the ladder instead. It was on by default (an env var nobody set), so the paper's numbers
+  include it, but the paper describes the verifier as applied at every decision point and
+  this release does exactly that -- no hand-set fraction in the loop. What it costs, measured
+  on 128 prompts x **3 seeds** x 30 s at eps=0.24, paired per (prompt, seed): imaging quality
+  **-0.14 +/- 0.12**, aesthetic **+0.01 +/- 0.11** (no effect), and the step budget drops
+  **0.8 %**, so throughput rises about the same. On the reported 30 s row that moves Mean
+  Steps 1.72 -> 1.70 and Total by about -0.02, which is inside the rerun spread of the
+  scoring itself. A single-seed read of the same comparison gave -0.42 imaging / -0.74
+  aesthetic; it did not replicate (per-seed aesthetic deltas -0.08, +0.06, +0.05), so the
+  three-seed figures are the ones to trust.
 * A debug print is gone (`[PIDX]`, a prompt-boundary marker used for one analysis).
 
 ### How we checked that the cleanup changed nothing

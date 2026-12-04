@@ -233,7 +233,6 @@ def _sf_ring(val, mask):
 # LEARNED routing head: predicts per-token SMOOTHED rel_k=(rel1,rel2,rel3) from the
 # route-layer (SF_C_LAYER) step-0 hidden [T,1536]; tier = 1 + #{k: rel_k > SF_HEAD_EPS} in {1..N}.
 SF_HEAD_EPS = float(os.environ["SF_HEAD_EPS"]) if os.environ.get("SF_UNIV_CKPT") else float(os.environ.get("SF_HEAD_EPS", "0.25"))  # required with a head: no silent tolerance
-STRAGGLER_FLOOR = 0.10      # see the re-decision site below
 _SF_HEAD_META = {}                                              # {"zoo":bool,"arch":str,"nout":int,"input":str,"D":int}
 
 # ---- TRAINING-FREE routing (Ours_TF): no head, no attention readout. Measured instead of
@@ -612,24 +611,15 @@ class CausalInferencePipeline(torch.nn.Module):
                         if SF_UNIV_CKPT and index < N - 1 and _rhs is not None:
                             # Re-decision at this rung: refresh the still-active tokens' hidden
                             # states from the forward just made, re-score them, and commit at tier
-                            # index+1 whatever now falls under eps.
-                            #
-                            # STRAGGLER_FLOOR: once fewer than this fraction of the chunk is still
-                            # active, the re-decision is skipped and the remaining tokens simply
-                            # finish the ladder. Freezing a thin scattered residue saves almost no
-                            # compute (the rung runs for whoever is left), and those are exactly the
-                            # tokens that are still changing. Measured on 128 prompts x 3 seeds
-                            # x 30 s at eps=0.24, paired per (prompt, seed): dropping the floor
-                            # costs 0.14 +/- 0.12 imaging quality, leaves aesthetic unchanged
-                            # (+0.01 +/- 0.11) and saves 0.8 % of the step budget. A single-seed
-                            # read of the same comparison gave 0.42 / 0.74 -- seed noise, not
-                            # effect. The reported numbers include the floor.
+                            # index+1 whatever now falls under eps. No exceptions: the research
+                            # tree skipped this call once fewer than 10 % of the chunk was still
+                            # active, which is not what the paper describes; see PROVENANCE.md for
+                            # that difference and what it is worth.
                             _am_t = (self._sf_need_t > index).reshape(-1)
-                            if float(_am_t.float().mean()) >= STRAGGLER_FLOOR:
-                                self._sf_univ_h[0][_am_t] = _rhs[0][_am_t].to(self._sf_univ_h.dtype)
-                                _pkt = _sf_univ_pred(self._sf_univ_h, F, th, tw, as_numpy=False,
-                                                     h0=getattr(self, "_sf_univ_h0", None))
-                                self._sf_need_t[(self._sf_need_t > index) & (_pkt <= SF_HEAD_EPS)] = index + 1
+                            self._sf_univ_h[0][_am_t] = _rhs[0][_am_t].to(self._sf_univ_h.dtype)
+                            _pkt = _sf_univ_pred(self._sf_univ_h, F, th, tw, as_numpy=False,
+                                                 h0=getattr(self, "_sf_univ_h0", None))
+                            self._sf_need_t[(self._sf_need_t > index) & (_pkt <= SF_HEAD_EPS)] = index + 1
                 denoised_pred = x0
                 SF_TIERS.append([round(float((need == s).mean()), 3) for s in range(1, N + 1)])
                 if not (dist.is_initialized() and dist.get_rank() != 0):

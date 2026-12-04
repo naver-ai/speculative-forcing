@@ -42,15 +42,16 @@ one job per GPU with throttled cards excluded:
 | | this release | paper (946 prompts) |
 |---|---|---|
 | Mean steps / FPS, uniform 4-step | 4.000 / 23.89 | 4.00 / 24.5 |
-| Mean steps / FPS, `Ours_H` | 1.660 / 36.82 | 1.72 / 37.8 |
+| Mean steps / FPS, `Ours_H` | 1.639 / 36.97 | 1.72 / 37.8 |
 | Mean steps / FPS, `Ours_TF` | 1.666 / 37.35 | 1.71 / 38.8 |
-| Speed-up over 4-step, `Ours_H` | **1.541x** | 1.543x |
+| Speed-up over 4-step, `Ours_H` | **1.548x** | 1.543x |
 | Speed-up over 4-step, `Ours_TF` | **1.563x** | 1.584x |
 
-On the same prompts with 3 seeds, paired per (prompt, seed), the rung-level straggler floor
-(`STRAGGLER_FLOOR`, see `PROVENANCE.md`) is worth 0.14 +/- 0.12 imaging quality and nothing
-measurable on aesthetic, for 0.8 % of the step budget. It is part of the released
-configuration because the reported numbers were produced with it.
+The research tree also carried an early exit that skipped the rung-level re-decision once
+fewer than 10 % of a chunk was still active. It is not in this release (`PROVENANCE.md`
+explains why and what it costs: imaging -0.14 +/- 0.12, aesthetic unchanged, 0.8 % less
+budget), so the released engine runs about 0.4 % faster than the reported row at a Mean
+Steps of 1.70 rather than 1.72.
 
 Absolute FPS is 2-4 % lower here than in the paper: a different machine, different clocks.
 The ratio -- which is what the paper claims -- reproduces to within 0.3 % for `Ours_H`. The
