@@ -47,9 +47,10 @@ one job per GPU with throttled cards excluded:
 | Speed-up over 4-step, `Ours_H` | **1.541x** | 1.543x |
 | Speed-up over 4-step, `Ours_TF` | **1.563x** | 1.584x |
 
-On the same prompts, paired per video, the rung-level straggler floor (`STRAGGLER_FLOOR`,
-see `PROVENANCE.md`) is worth 0.74 aesthetic and 0.42 imaging quality for 0.9 % of the step
-budget, so it is part of the released configuration.
+On the same prompts with 3 seeds, paired per (prompt, seed), the rung-level straggler floor
+(`STRAGGLER_FLOOR`, see `PROVENANCE.md`) is worth 0.14 +/- 0.12 imaging quality and nothing
+measurable on aesthetic, for 0.8 % of the step budget. It is part of the released
+configuration because the reported numbers were produced with it.
 
 Absolute FPS is 2-4 % lower here than in the paper: a different machine, different clocks.
 The ratio -- which is what the paper claims -- reproduces to within 0.3 % for `Ours_H`. The

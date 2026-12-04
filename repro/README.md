@@ -52,7 +52,7 @@ Because the seed is the line number, **a subset run must use the full prompt fil
 
 ## The full variable catalogue
 
-The engine reads 30 `SF_*` names and nothing else: the operating point (the rows above),
+The engine reads 29 `SF_*` names and nothing else: the operating point (the rows above),
 the reproducibility pair (`SF_DET_NOISE`, `SF_RESEED_PP`, plus `SF_DETERMINISTIC` and
 `SF_DET_SEED`), the sharding and resume helpers (`SF_IDX_LIST`, `SF_IDX_MOD="<n>,<i>"`, `SF_RESUME`),
 `SF_NO_DECODE` for throughput, `SF_OUT`, and the

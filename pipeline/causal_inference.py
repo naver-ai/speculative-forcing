@@ -263,29 +263,6 @@ def _sf_tf_tok(z, th, tw):
             .reshape(F_, C, th, 2, tw, 2).permute(0, 2, 4, 1, 3, 5).reshape(-1, C * 4))
 
 
-def _sf_red_bank(x0, bank, F, th, tw, blk=512):
-    """Redundancy as the paper defines it: distance from each draft token to the most similar
-    clean token in the history bank, searched over ALL spatial positions, not just its own.
-
-        s_red(i) = min_{h in H} || x0_1(i) - h ||_2 / median_h ||h||
-
-    `bank` is a list of clean [F,C,H,W] chunk outputs (the attention window, chunk 0 included
-    as the sink). The normalisation keeps the threshold on the same scale as the stability
-    signal, which is a relative quantity; the paper writes both as plain L2 norms.
-    Returns a smoothed, clipped [F,th,tw] map.
-    """
-    a = _sf_tf_tok(x0.float(), th, tw)                                   # [T, C*4]
-    b = torch.cat([_sf_tf_tok(z.float().to(a.device), th, tw) for z in bank], 0)   # [B, C*4]
-    an = (a * a).sum(1)
-    bn = (b * b).sum(1)
-    ref = b.norm(dim=1).median() + 1e-6
-    out = torch.empty(a.shape[0], device=a.device, dtype=a.dtype)
-    for i in range(0, a.shape[0], blk):                                  # block the [T,B] matrix
-        d = an[i:i + blk, None] + bn[None, :] - 2.0 * (a[i:i + blk] @ b.T)
-        out[i:i + blk] = d.clamp_min(0).amin(1).sqrt()
-    return _sf_smooth_gpu((out / ref).reshape(F, th, tw)).clamp(0, 1)
-
-
 def _sf_smooth(sm):
     from scipy.ndimage import gaussian_filter
     F = sm.shape[0]
@@ -462,7 +439,7 @@ class CausalInferencePipeline(torch.nn.Module):
         # per video, so captured addresses would go stale)
         if hasattr(self, "_sfgm"): self._sfgm.reset()
         self._sf_steady = False
-        self._sf_tfrel_prev = None; self._sf_tfrel_bank = None   # TF routing history, reset per video
+        self._sf_tfrel_prev = None      # TF routing reference, reset per video
         self._sfc = {"x1": None, "x2": None, "streak": None, "banned": None,
                      "preclean": None, "prevhid": None,
                      # L29-probe experiment: per-row pre-L29 hidden caches.
@@ -576,11 +553,7 @@ class CausalInferencePipeline(torch.nn.Module):
                             # TF-rel step 0: observed rel = change from the previous chunk's final x0 at the same
                             # position. Chunk 0 has no history -> dense, same as the other TF paths.
                             self._sf_need_t = torch.full((F, th, tw), N, dtype=torch.uint8, device=x0.device)
-                            if os.environ.get("SF_TF_RED_BANK") and getattr(self, "_sf_tfrel_bank", None):
-                                # paper definition: nearest clean token in the history bank
-                                _p0 = _sf_red_bank(x0[0], self._sf_tfrel_bank, F, th, tw)
-                                self._sf_need_t[_p0 <= SF_TFREL_EPS0] = 1
-                            elif self._sf_tfrel_prev is not None:
+                            if self._sf_tfrel_prev is not None:
                                 _p0 = _sf_relproxy_gpu(x0[0] - self._sf_tfrel_prev[0].to(x0.dtype),
                                                        self._sf_tfrel_prev[0], F, th, tw)
                                 self._sf_need_t[_p0 <= SF_TFREL_EPS0] = 1
@@ -645,10 +618,12 @@ class CausalInferencePipeline(torch.nn.Module):
                             # active, the re-decision is skipped and the remaining tokens simply
                             # finish the ladder. Freezing a thin scattered residue saves almost no
                             # compute (the rung runs for whoever is left), and those are exactly the
-                            # tokens that are still changing. Measured on 128 prompts x 30 s at
-                            # eps=0.24: dropping the floor costs 0.74 aesthetic / 0.42 imaging
-                            # quality and saves 0.9 % of the step budget. The reported numbers
-                            # include it.
+                            # tokens that are still changing. Measured on 128 prompts x 3 seeds
+                            # x 30 s at eps=0.24, paired per (prompt, seed): dropping the floor
+                            # costs 0.14 +/- 0.12 imaging quality, leaves aesthetic unchanged
+                            # (+0.01 +/- 0.11) and saves 0.8 % of the step budget. A single-seed
+                            # read of the same comparison gave 0.42 / 0.74 -- seed noise, not
+                            # effect. The reported numbers include the floor.
                             _am_t = (self._sf_need_t > index).reshape(-1)
                             if float(_am_t.float().mean()) >= STRAGGLER_FLOOR:
                                 self._sf_univ_h[0][_am_t] = _rhs[0][_am_t].to(self._sf_univ_h.dtype)
@@ -803,17 +778,6 @@ class CausalInferencePipeline(torch.nn.Module):
                             need.astype(np.uint8))
             if SF_TFREL:
                 self._sf_tfrel_prev = denoised_pred.detach()  # TF reference for the next chunk
-                if os.environ.get("SF_TF_RED_BANK"):
-                    # clean tokens the current chunk can attend to: chunk 0 (the sink) plus the
-                    # last `local_attn_size` latent frames, as whole chunks.
-                    _bk = getattr(self, "_sf_tfrel_bank", None) or []
-                    _keep = max(1, int(self.local_attn_size) // max(1, self.num_frame_per_block))
-                    _new = denoised_pred[0].detach()
-                    if not _bk:
-                        self._sf_tfrel_bank = [_new]          # chunk 0 stays as the attention sink
-                    else:
-                        _win = (_bk[1:] + [_new])[-(_keep - 1):] if _keep > 1 else []
-                        self._sf_tfrel_bank = [_bk[0]] + _win
             # ---- SF_MERGE_CS: defer this chunk's clean pass into the NEXT chunk's step-0
             # (one block-causal 2-chunk forward there). Narrow gate: cascade + learned-head
             # routing only, no copy, no clean-pass captures/probes, dense clean (idx None).

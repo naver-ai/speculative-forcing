@@ -42,7 +42,7 @@ removed and the settings we actually used turned into code defaults:
   progressive re-decision, history retrieval, CUDA-graph replay, fused QKV/LayerNorm
   kernels, attention-mass routing variants and ~50 probe/dump switches. Each was off in
   every reported run.
-* **Switches: 142 -> 30.** What remains is the operating point (verifier choice and its
+* **Switches: 142 -> 29.** What remains is the operating point (verifier choice and its
   tolerance), the reproducibility controls, the sharding/resume helpers and the
   training-dump switches. Nothing that changes the method is left as an environment
   variable.
@@ -63,10 +63,13 @@ removed and the settings we actually used turned into code defaults:
   re-decision is skipped and the remaining tokens simply finish the ladder
   (`STRAGGLER_FLOOR` in `pipeline/causal_inference.py`). We first removed it, believing the
   paper's "re-evaluated at every step" was literal and that the rule only cost budget.
-  Measured on 128 prompts x 30 s at eps=0.24, paired per video, removing it costs **0.74
-  aesthetic and 0.42 imaging quality** and saves 0.9 % of the step budget (throughput moves
-  by 0.4 %: 36.82 -> 36.97 FPS). The reported numbers include the rule, so it is in this
-  release.
+  Measured on 128 prompts x **3 seeds** x 30 s at eps=0.24, paired per (prompt, seed),
+  removing it costs **0.14 +/- 0.12 imaging quality**, leaves aesthetic unchanged (**+0.01
+  +/- 0.11**) and saves 0.8 % of the step budget; throughput moves by 0.4 % (36.82 -> 36.97
+  FPS). A single-seed read of the same comparison gave 0.42 imaging / 0.74 aesthetic, which
+  did not replicate -- that was seed noise. The rule stays because the reported numbers were
+  produced with it, and because the imaging effect, while small, is consistent in sign across
+  all three seeds (+0.22, +0.06, +0.15).
 * A debug print is gone (`[PIDX]`, a prompt-boundary marker used for one analysis).
 
 ### How we checked that the cleanup changed nothing
